@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -51,6 +51,47 @@
     }
     .role-btn.active { background: #16a34a; color: #fff; border-color: #16a34a; }
     .status-note { font-size: 14px; color: #374151; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    input, select {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .btn-primary {
+      padding: 10px 16px;
+      background: #111827;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
+    th { background: #f9fafb; color: #374151; }
+    .low-badge {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .ok-badge {
+      background: #dcfce7;
+      color: #166534;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+    }
   </style>
 </head>
 <body>
@@ -74,11 +115,11 @@
 
     <div class="cards">
       <div class="card">
-        <h3>Stock In / Out</h3>
-        <p id="stockCount">Ready</p>
+        <h3>Total Items in Stock</h3>
+        <p id="stockCount">0</p>
       </div>
       <div class="card">
-        <h3>Low-Stock Alerts</h3>
+        <h3>Low-Stock Alerts (&le; 5)</h3>
         <p id="lowStockCount">0 Items</p>
       </div>
       <div class="card">
@@ -90,6 +131,30 @@
         <p id="pnlStatus">0 RWF</p>
       </div>
     </div>
+
+    <div class="panel">
+      <h2>Stock In / Stock Out</h2>
+      <form id="stockForm" class="form-grid">
+        <input type="text" id="itemName" placeholder="Item name (e.g. Rice, Oil)" required />
+        <select id="movementType">
+          <option value="IN">Stock In (+)</option>
+          <option value="OUT">Stock Out (-)</option>
+        </select>
+        <input type="number" id="itemQty" min="1" placeholder="Quantity" required />
+        <button type="submit" class="btn-primary">Save Movement</button>
+      </form>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Remaining Qty</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="inventoryBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <script>
@@ -99,12 +164,71 @@
       Storekeeper: "Manages stock entry (Stock In), stock exit (Stock Out), and low-stock items."
     };
 
+    let inventory = JSON.parse(localStorage.getItem("ravena_inventory") || "{}");
+
     function setRole(role, btn) {
       document.querySelectorAll(".role-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById("roleDescription").innerHTML =
         `Current role: <strong>${role}</strong> — ${roleInfo[role]}`;
     }
+
+    function renderInventory() {
+      const tbody = document.getElementById("inventoryBody");
+      tbody.innerHTML = "";
+      const entries = Object.entries(inventory);
+
+      let totalQty = 0;
+      let lowCount = 0;
+
+      entries.forEach(([name, qty]) => {
+        totalQty += qty;
+        const isLow = qty <= 5;
+        if (isLow) lowCount++;
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${name}</td>
+          <td>${qty}</td>
+          <td><span class="${isLow ? "low-badge" : "ok-badge"}">${isLow ? "Low Stock" : "In Stock"}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById("stockCount").textContent = totalQty;
+      document.getElementById("lowStockCount").textContent = `${lowCount} Items`;
+      localStorage.setItem("ravena_inventory", JSON.stringify(inventory));
+    }
+
+    document.getElementById("stockForm").addEventListener("submit", function(e) {
+      e.preventDefault();
+      const nameInput = document.getElementById("itemName");
+      const typeInput = document.getElementById("movementType");
+      const qtyInput = document.getElementById("itemQty");
+
+      const name = nameInput.value.trim();
+      const type = typeInput.value;
+      const qty = parseInt(qtyInput.value, 10);
+
+      if (!name || isNaN(qty) || qty <= 0) return;
+
+      const currentQty = inventory[name] || 0;
+      if (type === "IN") {
+        inventory[name] = currentQty + qty;
+      } else {
+        if (qty > currentQty) {
+          alert(`Not enough stock for ${name}. Available: ${currentQty}`);
+          return;
+        }
+        inventory[name] = currentQty - qty;
+      }
+
+      nameInput.value = "";
+      qtyInput.value = "";
+      renderInventory();
+    });
+
+    renderInventory();
   </script>
 </body>
 </html>
