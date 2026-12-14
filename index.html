@@ -73,6 +73,16 @@
       cursor: pointer;
       font-weight: bold;
     }
+    .btn-secondary {
+      padding: 8px 14px;
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      margin-top: 12px;
+    }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
     th { background: #f9fafb; color: #374151; }
@@ -92,6 +102,20 @@
       font-size: 12px;
       font-weight: bold;
     }
+    .receipt-box {
+      border: 1px dashed #9ca3af;
+      background: #f9fafb;
+      padding: 16px;
+      border-radius: 8px;
+      margin-top: 14px;
+    }
+    .receipt-box h3 { margin-bottom: 8px; font-size: 16px; }
+    .receipt-line { font-size: 14px; margin-bottom: 6px; }
+    @media print {
+      header, .no-print { display: none !important; }
+      body { background: #ffffff; }
+      .receipt-box { border: none; background: #ffffff; }
+    }
   </style>
 </head>
 <body>
@@ -101,7 +125,7 @@
   </header>
 
   <div class="container">
-    <div class="panel">
+    <div class="panel no-print">
       <h2>Active Staff Role</h2>
       <div class="roles">
         <button class="role-btn active" onclick="setRole('Admin', this)">Admin</button>
@@ -113,7 +137,7 @@
       </p>
     </div>
 
-    <div class="cards">
+    <div class="cards no-print">
       <div class="card">
         <h3>Total Items in Stock</h3>
         <p id="stockCount">0</p>
@@ -127,12 +151,12 @@
         <p id="posStatus">0 Sales</p>
       </div>
       <div class="card">
-        <h3>Profit &amp; Loss</h3>
+        <h3>Sales Revenue</h3>
         <p id="pnlStatus">0 RWF</p>
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel no-print">
       <h2>Stock In / Stock Out</h2>
       <form id="stockForm" class="form-grid">
         <input type="text" id="itemName" placeholder="Item name (e.g. Rice, Oil)" required />
@@ -155,6 +179,24 @@
         <tbody id="inventoryBody"></tbody>
       </table>
     </div>
+
+    <div class="panel">
+      <h2 class="no-print">POS Checkout &amp; Receipt</h2>
+      <form id="posForm" class="form-grid no-print">
+        <select id="posItemSelect" required>
+          <option value="">-- Select Stock Item --</option>
+        </select>
+        <input type="number" id="posQty" min="1" placeholder="Qty sold" required />
+        <input type="number" id="posPrice" min="1" placeholder="Unit price (RWF)" required />
+        <button type="submit" class="btn-primary">Complete Sale</button>
+      </form>
+
+      <div class="receipt-box" id="receiptBox">
+        <h3>Latest Receipt</h3>
+        <p class="receipt-line" id="receiptDetails">No sale completed yet.</p>
+        <button type="button" class="btn-secondary no-print" onclick="window.print()">Print Receipt</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -165,12 +207,46 @@
     };
 
     let inventory = JSON.parse(localStorage.getItem("ravena_inventory") || "{}");
+    let sales = JSON.parse(localStorage.getItem("ravena_sales") || "[]");
 
     function setRole(role, btn) {
       document.querySelectorAll(".role-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       document.getElementById("roleDescription").innerHTML =
         `Current role: <strong>${role}</strong> — ${roleInfo[role]}`;
+    }
+
+    function updatePosDropdown() {
+      const select = document.getElementById("posItemSelect");
+      select.innerHTML = `<option value="">-- Select Stock Item --</option>`;
+      Object.entries(inventory).forEach(([name, qty]) => {
+        if (qty > 0) {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = `${name} (${qty} available)`;
+          select.appendChild(opt);
+        }
+      });
+    }
+
+    function renderSalesSummary() {
+      const totalRevenue = sales.reduce((sum, s) => sum + s.total, 0);
+      document.getElementById("posStatus").textContent = `${sales.length} Sales`;
+      document.getElementById("pnlStatus").textContent = `${totalRevenue.toLocaleString()} RWF`;
+
+      const receiptDetails = document.getElementById("receiptDetails");
+      if (sales.length === 0) {
+        receiptDetails.textContent = "No sale completed yet.";
+      } else {
+        const last = sales[sales.length - 1];
+        receiptDetails.innerHTML = `
+          <strong>Receipt #${last.id}</strong> | Date: ${last.date}<br/>
+          Item: <strong>${last.item}</strong> &times; ${last.qty} @ ${last.price.toLocaleString()} RWF<br/>
+          <strong>Total Paid: ${last.total.toLocaleString()} RWF</strong>
+        `;
+      }
+
+      localStorage.setItem("ravena_sales", JSON.stringify(sales));
     }
 
     function renderInventory() {
@@ -198,6 +274,7 @@
       document.getElementById("stockCount").textContent = totalQty;
       document.getElementById("lowStockCount").textContent = `${lowCount} Items`;
       localStorage.setItem("ravena_inventory", JSON.stringify(inventory));
+      updatePosDropdown();
     }
 
     document.getElementById("stockForm").addEventListener("submit", function(e) {
@@ -228,7 +305,43 @@
       renderInventory();
     });
 
+    document.getElementById("posForm").addEventListener("submit", function(e) {
+      e.preventDefault();
+      const itemSelect = document.getElementById("posItemSelect");
+      const qtyInput = document.getElementById("posQty");
+      const priceInput = document.getElementById("posPrice");
+
+      const item = itemSelect.value;
+      const qty = parseInt(qtyInput.value, 10);
+      const price = parseInt(priceInput.value, 10);
+
+      if (!item || isNaN(qty) || qty <= 0 || isNaN(price) || price <= 0) return;
+
+      const available = inventory[item] || 0;
+      if (qty > available) {
+        alert(`Not enough ${item} in stock. Available: ${available}`);
+        return;
+      }
+
+      inventory[item] = available - qty;
+      const saleRecord = {
+        id: sales.length + 1,
+        date: new Date().toLocaleString(),
+        item,
+        qty,
+        price,
+        total: qty * price
+      };
+      sales.push(saleRecord);
+
+      qtyInput.value = "";
+      priceInput.value = "";
+      renderInventory();
+      renderSalesSummary();
+    });
+
     renderInventory();
+    renderSalesSummary();
   </script>
 </body>
 </html>
