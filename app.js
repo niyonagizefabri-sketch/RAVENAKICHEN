@@ -1,17 +1,48 @@
-const roleInfo = {
-  Admin: "Full access to inventory, POS, staff, and profit & loss reports.",
-  Manager: "Oversees daily sales, stock movement, receipts, and shift reports.",
-  Storekeeper: "Manages stock entry (Stock In), stock exit (Stock Out), and low-stock items."
+ const roleInfo = {
+  Admin: "Full access to inventory, POS, staff, delete actions, and profit & loss reports.",
+  Manager: "Oversees daily sales, stock movement, receipts, and shift reports (Delete restricted to Admin).",
+  Storekeeper: "Manages stock entry (Stock In), stock exit (Stock Out), and low-stock items (Delete restricted to Admin)."
 };
 
+let currentRole = localStorage.getItem("ravena_role") || "Admin";
 let inventory = JSON.parse(localStorage.getItem("ravena_inventory") || "{}");
 let sales = JSON.parse(localStorage.getItem("ravena_sales") || "[]");
 
 function setRole(role, btn) {
-  document.querySelectorAll(".role-btn").forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
+  currentRole = role;
+  localStorage.setItem("ravena_role", currentRole);
+
+  document.querySelectorAll(".role-btn").forEach(b => {
+    b.classList.toggle("active", b.textContent.trim() === role);
+  });
+
   document.getElementById("roleDescription").innerHTML =
     `Current role: <strong>${role}</strong> — ${roleInfo[role]}`;
+
+  renderInventory();
+  renderSalesSummary();
+}
+
+function deleteInventoryItem(name) {
+  if (currentRole !== "Admin") {
+    alert("Access denied: Only Admin can delete items from inventory.");
+    return;
+  }
+  if (!confirm(`Are you sure you want to delete "${name}" from inventory?`)) return;
+
+  delete inventory[name];
+  renderInventory();
+}
+
+function deleteSaleRecord(saleId) {
+  if (currentRole !== "Admin") {
+    alert("Access denied: Only Admin can delete sales records.");
+    return;
+  }
+  if (!confirm(`Are you sure you want to delete Receipt #${saleId}?`)) return;
+
+  sales = sales.filter(s => s.id !== saleId);
+  renderSalesSummary();
 }
 
 function updatePosDropdown() {
@@ -42,6 +73,7 @@ function renderSalesSummary() {
   const totalRevenue = sales.reduce((sum, s) => sum + s.total, 0);
   const totalCost = sales.reduce((sum, s) => sum + (s.costTotal || 0), 0);
   const netPnl = totalRevenue - totalCost;
+  const isAdmin = currentRole === "Admin";
 
   document.getElementById("posStatus").textContent = `${sales.length} Sales`;
   document.getElementById("totalRevenueText").textContent = `${totalRevenue.toLocaleString()} RWF`;
@@ -66,6 +98,7 @@ function renderSalesSummary() {
   [...sales].reverse().forEach(sale => {
     const profit = sale.total - (sale.costTotal || 0);
     const tr = document.createElement("tr");
+    const safeSale = encodeURIComponent(JSON.stringify(sale));
     tr.innerHTML = `
       <td>#${sale.id}</td>
       <td>${sale.date}</td>
@@ -73,7 +106,12 @@ function renderSalesSummary() {
       <td>${sale.qty}</td>
       <td>${sale.total.toLocaleString()}</td>
       <td class="${profit >= 0 ? "profit-text" : "loss-text"}">${profit >= 0 ? "+" : ""}${profit.toLocaleString()}</td>
-      <td><button type="button" class="btn-small" onclick='showReceipt(${JSON.stringify(sale)})'>View</button></td>
+      <td class="no-print">
+        <div class="btn-group">
+          <button type="button" class="btn-small" onclick="showReceipt(JSON.parse(decodeURIComponent('${safeSale}')))">View</button>
+          <button type="button" class="btn-delete" ${isAdmin ? "" : "disabled"} onclick="deleteSaleRecord(${sale.id})">Delete</button>
+        </div>
+      </td>
     `;
     historyBody.appendChild(tr);
   });
@@ -85,6 +123,7 @@ function renderInventory() {
   const tbody = document.getElementById("inventoryBody");
   tbody.innerHTML = "";
   const entries = Object.entries(inventory);
+  const isAdmin = currentRole === "Admin";
 
   let totalQty = 0;
   let lowCount = 0;
@@ -97,11 +136,15 @@ function renderInventory() {
     if (isLow) lowCount++;
 
     const tr = document.createElement("tr");
+    const safeName = encodeURIComponent(name);
     tr.innerHTML = `
       <td>${name}</td>
       <td>${qty}</td>
       <td>${unitCost.toLocaleString()} RWF</td>
       <td><span class="${isLow ? "low-badge" : "ok-badge"}">${isLow ? "Low Stock" : "In Stock"}</span></td>
+      <td>
+        <button type="button" class="btn-delete" ${isAdmin ? "" : "disabled"} onclick="deleteInventoryItem(decodeURIComponent('${safeName}'))">Delete</button>
+      </td>
     `;
     tbody.appendChild(tr);
   });
@@ -110,6 +153,66 @@ function renderInventory() {
   document.getElementById("lowStockCount").textContent = `${lowCount} Items`;
   localStorage.setItem("ravena_inventory", JSON.stringify(inventory));
   updatePosDropdown();
+}
+
+function downloadCsv(filename, rows) {
+  const csvContent = rows
+    .map(row => row.map(cell => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+
+  const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function exportInventoryExcel() {
+  const rows = [
+    ["RAVENAKICHEN - Stock Report"],
+    ["Generated On", new Date().toLocaleString()],
+    ["Item", "Remaining Qty", "Unit Cost (RWF)", "Total Stock Value (RWF)", "Status"]
+  ];
+
+  Object.entries(inventory).forEach(([name, data]) => {
+    const qty = data.qty || 0;
+    const unitCost = data.unitCost || 0;
+    const status = qty <= 5 ? "Low Stock" : "In Stock";
+    rows.push([name, qty, unitCost, qty * unitCost, status]);
+  });
+
+  downloadCsv("RAVENAKICHEN_Stock_Report.csv", rows);
+}
+
+function exportSalesExcel() {
+  const totalRevenue = sales.reduce((sum, s) => sum + s.total, 0);
+  const totalCost = sales.reduce((sum, s) => sum + (s.costTotal || 0), 0);
+  const netPnl = totalRevenue - totalCost;
+
+  const rows = [
+    ["RAVENAKICHEN - Sales & Profit/Loss Report"],
+    ["Generated On", new Date().toLocaleString()],
+    ["Sales Revenue (RWF)", totalRevenue],
+    ["Estimated Cost (RWF)", totalCost],
+    ["Net Profit / Loss (RWF)", netPnl],
+    [],
+    ["Receipt #", "Date", "Item", "Qty", "Unit Price (RWF)", "Total (RWF)", "Cost (RWF)", "Profit/Loss (RWF)"]
+  ];
+
+  sales.forEach(s => {
+    const cost = s.costTotal || 0;
+    rows.push([s.id, s.date, s.item, s.qty, s.price, s.total, cost, s.total - cost]);
+  });
+
+  downloadCsv("RAVENAKICHEN_Sales_PnL_Report.csv", rows);
+}
+
+function exportPdfReport() {
+  window.print();
 }
 
 document.getElementById("stockForm").addEventListener("submit", function(e) {
@@ -192,5 +295,4 @@ document.getElementById("posForm").addEventListener("submit", function(e) {
   renderSalesSummary();
 });
 
-renderInventory();
-renderSalesSummary();
+setRole(currentRole, document.querySelector(".role-btn"));
