@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAVENAKICHEN — Inventory & POS System</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+    body { background: #f4f6f9; color: #1f2937; }
+    header {
+      background: #111827;
+      color: #ffffff;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { font-size: 20px; letter-spacing: 0.5px; }
+    header span { font-size: 13px; color: #9ca3af; }
+    .container { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 18px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .card h3 { font-size: 13px; color: #6b7280; margin-bottom: 8px; text-transform: uppercase; }
+    .card p { font-size: 24px; font-weight: bold; color: #111827; }
+    .panel {
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      margin-bottom: 20px;
+    }
+    .panel h2 { font-size: 18px; margin-bottom: 12px; }
+    .roles { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .role-btn {
+      padding: 8px 14px;
+      border: 1px solid #d1d5db;
+      background: #f9fafb;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .role-btn.active { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .status-note { font-size: 14px; color: #374151; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>RAVENAKICHEN</h1>
+    <span>Restaurant Inventory &amp; POS Management System</span>
+  </header>
+
+  <div class="container">
+    <div class="panel">
+      <h2>Active Staff Role</h2>
+      <div class="roles">
+        <button class="role-btn active" onclick="setRole('Admin', this)">Admin</button>
+        <button class="role-btn" onclick="setRole('Manager', this)">Manager</button>
+        <button class="role-btn" onclick="setRole('Storekeeper', this)">Storekeeper</button>
+      </div>
+      <p class="status-note" id="roleDescription">
+        Current role: <strong>Admin</strong> — Full access to inventory, POS, staff, and profit &amp; loss reports.
+      </p>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <h3>Stock In / Out</h3>
+        <p id="stockCount">Ready</p>
+      </div>
+      <div class="card">
+        <h3>Low-Stock Alerts</h3>
+        <p id="lowStockCount">0 Items</p>
+      </div>
+      <div class="card">
+        <h3>POS &amp; Receipts</h3>
+        <p id="posStatus">0 Sales</p>
+      </div>
+      <div class="card">
+        <h3>Profit &amp; Loss</h3>
+        <p id="pnlStatus">0 RWF</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const roleInfo = {
+      Admin: "Full access to inventory, POS, staff, and profit & loss reports.",
+      Manager: "Oversees daily sales, stock movement, receipts, and shift reports.",
+      Storekeeper: "Manages stock entry (Stock In), stock exit (Stock Out), and low-stock items."
+    };
+
+    function setRole(role, btn) {
+      document.querySelectorAll(".role-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("roleDescription").innerHTML =
+        `Current role: <strong>${role}</strong> — ${roleInfo[role]}`;
+    }
+  </script>
+</body>
+</html>
