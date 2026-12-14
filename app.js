@@ -1,4 +1,19 @@
- const roleInfo = {
+ const SUPABASE_URL = "https://YOUR_PROJECT_ID.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+
+const hasSupabaseConfig =
+  SUPABASE_URL &&
+  SUPABASE_ANON_KEY &&
+  !SUPABASE_URL.includes("YOUR_PROJECT_ID") &&
+  !SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY") &&
+  window.supabase &&
+  typeof window.supabase.createClient === "function";
+
+const supabaseClient = hasSupabaseConfig
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+const roleInfo = {
   Admin: "Full access to inventory, POS, staff, delete actions, and profit & loss reports.",
   Manager: "Oversees daily sales, stock movement, receipts, and shift reports (Delete restricted to Admin).",
   Storekeeper: "Manages stock entry (Stock In), stock exit (Stock Out), and low-stock items (Delete restricted to Admin)."
@@ -23,7 +38,110 @@ function setRole(role, btn) {
   renderSalesSummary();
 }
 
-function deleteInventoryItem(name) {
+async function syncInventoryItemToSupabase(name, data) {
+  if (!supabaseClient) return;
+  const { error } = await supabaseClient
+    .from("inventory_items")
+    .upsert(
+      {
+        item_name: name,
+        quantity: data.qty,
+        unit_cost: data.unitCost,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: "item_name" }
+    );
+
+  if (error) console.error("Supabase inventory sync error:", error.message);
+}
+
+async function deleteInventoryItemFromSupabase(name) {
+  if (!supabaseClient) return;
+  const { error } = await supabaseClient
+    .from("inventory_items")
+    .delete()
+    .eq("item_name", name);
+
+  if (error) console.error("Supabase delete item error:", error.message);
+}
+
+async function saveSaleToSupabase(saleRecord) {
+  if (!supabaseClient) return;
+  const { error } = await supabaseClient
+    .from("sales")
+    .insert({
+      receipt_number: saleRecord.receiptNumber,
+      item_name: saleRecord.item,
+      qty_sold: saleRecord.qty,
+      unit_price: saleRecord.price,
+      total_amount: saleRecord.total,
+      cost_amount: saleRecord.costTotal,
+      profit_amount: saleRecord.total - saleRecord.costTotal,
+      sold_by_role: currentRole
+    });
+
+  if (error) console.error("Supabase save sale error:", error.message);
+}
+
+async function deleteSaleFromSupabase(sale) {
+  if (!supabaseClient) return;
+  let query = supabaseClient.from("sales").delete();
+  query = sale.receiptNumber
+    ? query.eq("receipt_number", sale.receiptNumber)
+    : query.eq("id", sale.id);
+
+  const { error } = await query;
+  if (error) console.error("Supabase delete sale error:", error.message);
+}
+
+async function loadFromSupabase() {
+  if (!supabaseClient) {
+    renderInventory();
+    renderSalesSummary();
+    return;
+  }
+
+  const { data: invData, error: invError } = await supabaseClient
+    .from("inventory_items")
+    .select("*")
+    .order("item_name", { ascending: true });
+
+  if (!invError && Array.isArray(invData)) {
+    const formattedInv = {};
+    invData.forEach(row => {
+      formattedInv[row.item_name] = {
+        qty: Number(row.quantity) || 0,
+        unitCost: Number(row.unit_cost) || 0
+      };
+    });
+    inventory = formattedInv;
+    localStorage.setItem("ravena_inventory", JSON.stringify(inventory));
+  }
+
+  const { data: salesData, error: salesError } = await supabaseClient
+    .from("sales")
+    .select("*")
+    .order("id", { ascending: true });
+
+  if (!salesError && Array.isArray(salesData)) {
+    sales = salesData.map((s, idx) => ({
+      id: s.id || idx + 1,
+      receiptNumber: s.receipt_number || `RCP-${s.id || idx + 1}`,
+      date: s.created_at ? new Date(s.created_at).toLocaleString() : new Date().toLocaleString(),
+      item: s.item_name,
+      qty: Number(s.qty_sold) || 0,
+      price: Number(s.unit_price) || 0,
+      total: Number(s.total_amount) || 0,
+      costTotal: Number(s.cost_amount) || 0
+    }));
+    localStorage.setItem("ravena_sales", JSON.stringify(sales));
+  }
+
+  renderInventory();
+  renderSalesSummary();
+}
+
+async function deleteInventoryItem(name) {
   if (currentRole !== "Admin") {
     alert("Access denied: Only Admin can delete items from inventory.");
     return;
@@ -32,17 +150,21 @@ function deleteInventoryItem(name) {
 
   delete inventory[name];
   renderInventory();
+  await deleteInventoryItemFromSupabase(name);
 }
 
-function deleteSaleRecord(saleId) {
+async function deleteSaleRecord(saleId) {
   if (currentRole !== "Admin") {
     alert("Access denied: Only Admin can delete sales records.");
     return;
   }
-  if (!confirm(`Are you sure you want to delete Receipt #${saleId}?`)) return;
+  const targetSale = sales.find(s => s.id === saleId);
+  if (!targetSale) return;
+  if (!confirm(`Are you sure you want to delete Receipt #${targetSale.receiptNumber || saleId}?`)) return;
 
   sales = sales.filter(s => s.id !== saleId);
   renderSalesSummary();
+  await deleteSaleFromSupabase(targetSale);
 }
 
 function updatePosDropdown() {
@@ -63,7 +185,7 @@ function showReceipt(sale) {
   const receiptDetails = document.getElementById("receiptDetails");
   if (!receiptDetails) return;
   receiptDetails.innerHTML = `
-    <strong>Receipt #${sale.id}</strong> | Date: ${sale.date}<br/>
+    <strong>Receipt #${sale.receiptNumber || sale.id}</strong> | Date: ${sale.date}<br/>
     Item: <strong>${sale.item}</strong> &times; ${sale.qty} @ ${sale.price.toLocaleString()} RWF<br/>
     <strong>Total Paid: ${sale.total.toLocaleString()} RWF</strong>
   `;
@@ -100,7 +222,7 @@ function renderSalesSummary() {
     const tr = document.createElement("tr");
     const safeSale = encodeURIComponent(JSON.stringify(sale));
     tr.innerHTML = `
-      <td>#${sale.id}</td>
+      <td>#${sale.receiptNumber || sale.id}</td>
       <td>${sale.date}</td>
       <td>${sale.item}</td>
       <td>${sale.qty}</td>
@@ -205,7 +327,7 @@ function exportSalesExcel() {
 
   sales.forEach(s => {
     const cost = s.costTotal || 0;
-    rows.push([s.id, s.date, s.item, s.qty, s.price, s.total, cost, s.total - cost]);
+    rows.push([s.receiptNumber || s.id, s.date, s.item, s.qty, s.price, s.total, cost, s.total - cost]);
   });
 
   downloadCsv("RAVENAKICHEN_Sales_PnL_Report.csv", rows);
@@ -215,7 +337,7 @@ function exportPdfReport() {
   window.print();
 }
 
-document.getElementById("stockForm").addEventListener("submit", function(e) {
+document.getElementById("stockForm").addEventListener("submit", async function(e) {
   e.preventDefault();
   const nameInput = document.getElementById("itemName");
   const typeInput = document.getElementById("movementType");
@@ -230,8 +352,10 @@ document.getElementById("stockForm").addEventListener("submit", function(e) {
   if (!name || isNaN(qty) || qty <= 0) return;
 
   const current = inventory[name] || { qty: 0, unitCost: 0 };
+  let updatedItem;
+
   if (type === "IN") {
-    inventory[name] = {
+    updatedItem = {
       qty: current.qty + qty,
       unitCost: unitCost > 0 ? unitCost : current.unitCost
     };
@@ -240,19 +364,22 @@ document.getElementById("stockForm").addEventListener("submit", function(e) {
       alert(`Not enough stock for ${name}. Available: ${current.qty}`);
       return;
     }
-    inventory[name] = {
+    updatedItem = {
       qty: current.qty - qty,
       unitCost: current.unitCost
     };
   }
 
+  inventory[name] = updatedItem;
   nameInput.value = "";
   qtyInput.value = "";
   costInput.value = "";
   renderInventory();
+
+  await syncInventoryItemToSupabase(name, updatedItem);
 });
 
-document.getElementById("posForm").addEventListener("submit", function(e) {
+document.getElementById("posForm").addEventListener("submit", async function(e) {
   e.preventDefault();
   const itemSelect = document.getElementById("posItemSelect");
   const qtyInput = document.getElementById("posQty");
@@ -270,16 +397,19 @@ document.getElementById("posForm").addEventListener("submit", function(e) {
     return;
   }
 
-  inventory[item] = {
+  const updatedItem = {
     qty: current.qty - qty,
     unitCost: current.unitCost
   };
+  inventory[item] = updatedItem;
 
   const total = qty * price;
   const costTotal = qty * (current.unitCost || 0);
+  const nextId = sales.length > 0 ? Math.max(...sales.map(s => Number(s.id) || 0)) + 1 : 1;
 
   const saleRecord = {
-    id: sales.length + 1,
+    id: nextId,
+    receiptNumber: `RCP-${Date.now()}`,
     date: new Date().toLocaleString(),
     item,
     qty,
@@ -287,12 +417,17 @@ document.getElementById("posForm").addEventListener("submit", function(e) {
     total,
     costTotal
   };
-  sales.push(saleRecord);
 
+  sales.push(saleRecord);
   qtyInput.value = "";
   priceInput.value = "";
   renderInventory();
   renderSalesSummary();
+
+  await syncInventoryItemToSupabase(item, updatedItem);
+  await saveSaleToSupabase(saleRecord);
+  await loadFromSupabase();
 });
 
 setRole(currentRole, document.querySelector(".role-btn"));
+loadFromSupabase();
