@@ -39,7 +39,15 @@
       box-shadow: 0 1px 3px rgba(0,0,0,0.08);
       margin-bottom: 20px;
     }
-    .panel h2 { font-size: 18px; margin-bottom: 12px; }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .panel h2 { font-size: 18px; }
     .roles { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
     .role-btn {
       padding: 8px 14px;
@@ -64,6 +72,7 @@
       border-radius: 6px;
       font-size: 14px;
     }
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
     .btn-primary {
       padding: 10px 16px;
       background: #111827;
@@ -81,7 +90,26 @@
       border-radius: 6px;
       cursor: pointer;
       font-weight: bold;
-      margin-top: 12px;
+    }
+    .btn-excel {
+      padding: 8px 14px;
+      background: #0f766e;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 13px;
+    }
+    .btn-pdf {
+      padding: 8px 14px;
+      background: #b91c1c;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 13px;
     }
     .btn-small {
       padding: 5px 10px;
@@ -92,6 +120,20 @@
       cursor: pointer;
       font-size: 12px;
       font-weight: bold;
+    }
+    .btn-delete {
+      padding: 5px 10px;
+      background: #dc2626;
+      color: #ffffff;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .btn-delete:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
     }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
@@ -141,6 +183,7 @@
       header, .no-print { display: none !important; }
       body { background: #ffffff; }
       .receipt-box { border: none; background: #ffffff; }
+      .panel { box-shadow: none; }
     }
   </style>
 </head>
@@ -159,7 +202,7 @@
         <button class="role-btn" onclick="setRole('Storekeeper', this)">Storekeeper</button>
       </div>
       <p class="status-note" id="roleDescription">
-        Current role: <strong>Admin</strong> — Full access to inventory, POS, staff, and profit &amp; loss reports.
+        Current role: <strong>Admin</strong> — Full access to inventory, POS, staff, delete actions, and profit &amp; loss reports.
       </p>
     </div>
 
@@ -183,7 +226,14 @@
     </div>
 
     <div class="panel no-print">
-      <h2>Stock In / Stock Out</h2>
+      <div class="panel-header">
+        <h2>Stock In / Stock Out</h2>
+        <div class="btn-group">
+          <button type="button" class="btn-excel" onclick="exportInventoryExcel()">Export Stock (Excel)</button>
+          <button type="button" class="btn-pdf" onclick="exportPdfReport()">Export Report (PDF)</button>
+        </div>
+      </div>
+
       <form id="stockForm" class="form-grid">
         <input type="text" id="itemName" placeholder="Item name (e.g. Rice, Oil)" required />
         <select id="movementType">
@@ -202,6 +252,7 @@
             <th>Remaining Qty</th>
             <th>Unit Cost (RWF)</th>
             <th>Status</th>
+            <th>Action (Admin Only)</th>
           </tr>
         </thead>
         <tbody id="inventoryBody"></tbody>
@@ -226,8 +277,15 @@
       </div>
     </div>
 
-    <div class="panel no-print">
-      <h2>Profit &amp; Loss Summary</h2>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Profit &amp; Loss Summary</h2>
+        <div class="btn-group no-print">
+          <button type="button" class="btn-excel" onclick="exportSalesExcel()">Export Sales &amp; P&amp;L (Excel)</button>
+          <button type="button" class="btn-pdf" onclick="exportPdfReport()">Save Report as PDF</button>
+        </div>
+      </div>
+
       <div class="pnl-grid">
         <div class="pnl-box">
           <span>Sales Revenue</span>
@@ -253,7 +311,7 @@
             <th>Qty</th>
             <th>Total (RWF)</th>
             <th>Profit (RWF)</th>
-            <th>Action</th>
+            <th class="no-print">Action</th>
           </tr>
         </thead>
         <tbody id="salesHistoryBody"></tbody>
